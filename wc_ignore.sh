@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ROOT="${1:-.}"
+if [[ ! -d "$ROOT" ]]; then
+	printf 'Not a directory: %s\n' "$ROOT" >&2
+	exit 1
+fi
 
 # Directories to ignore
 IGNORE_DIRS=(
@@ -18,7 +22,7 @@ IGNORE_FILES=(
 	"*.tmp"
 )
 
-# Build fine command safely as an array
+# Build find command safely as an array
 find_cmd=(find "$ROOT")
 
 # Add directory prunes: \( -name dir1 -o -name dir2 ... \) - prune -o
@@ -43,12 +47,15 @@ find_cmd+=(-print0)
 # CSV header
 echo "bytes,chars,lines,words,max_line_length,filename"
 
-# Run wc -> CSV
-"${find_cmd[@]}" \
-	| wc -c -m -l -w -L --files0-from=- \
-	| awk '
-NR > 1 {
-		# wc columns: c m l w L filename
-		printf "%s, %s, %s, %s, %s, \"%s\"\n", $1, $2, $3, $4, $5, $6
-	}
-'
+# Count each file independently. Reading NUL-delimited names preserves spaces,
+# quotes, and newlines; quoting doubled double-quotes produces valid CSV.
+"${find_cmd[@]}" | while IFS= read -r -d '' file; do
+	bytes=$(wc -c < "$file")
+	chars=$(wc -m < "$file")
+	lines=$(wc -l < "$file")
+	words=$(wc -w < "$file")
+	max_line_length=$(wc -L < "$file")
+	escaped_file=${file//\"/\"\"}
+	printf '%s,%s,%s,%s,%s,"%s"\n' \
+		"$bytes" "$chars" "$lines" "$words" "$max_line_length" "$escaped_file"
+done
